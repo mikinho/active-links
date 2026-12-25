@@ -6,6 +6,7 @@
     "unpkg": "dist/active-links.min.js",
     "jsdelivr": "dist/active-links.min.js",
     "scripts": {
+        "test": "node --test tests/browser.mjs",
         "build:version": "node scripts/build.js",
         "build:terser": "npx terser dist/active-links.js -o dist/active-links.min.js --compress --mangle",
         "build": "npm run build:version && npm run build:terser",
@@ -39,6 +40,7 @@
     },
     "homepage": "https://github.com/mikinho/active-links#readme",
     "devDependencies": {
+        "playwright-core": "1.66.1",
         "serve": "^14.2.5",
         "terser": "^5.44.1"
     }

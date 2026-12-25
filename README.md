@@ -15,6 +15,16 @@ A lightweight, high-performance script that automatically adds `is-active` and `
 * **Smart**: Handles query strings (`?a=1&b=2` == `?b=2&a=1`) and normalizes trailing slashes.
 * **Zero Dependencies**: Drop it in and it works.
 
+## Matching and updates
+
+An exact URL gets `is-active`. Only a strict parent path gets `is-ancestor`.
+For example, at `/apps/item`, `/apps` is an ancestor and `/app` is not.
+The root, links with non-ignored query parameters and fragment links
+require an exact match. The script removes only classes it added.
+
+Navigation updates existing links. A mutation observer also handles links
+inserted later and changes to their `href` attributes.
+
 ## Installation & Usage
 
 ### Option 1: CDN (Easiest)
@@ -58,6 +68,13 @@ const path = require("path");
 
 app.use("/s/js", express.static(path.join(__dirname, "node_modules/@mikinho/active-links/dist")));
 ```
+
+## Browser tests
+
+Use Node.js 24 and an installed Chrome browser. Run `npm install`, then
+`npm run build` and `npm test`. To test Microsoft Edge instead, run
+`BROWSER_CHANNEL=msedge npm test`. The tests use synthetic pages and
+exercise the source and both distribution files.
 
 ## Publishing
 

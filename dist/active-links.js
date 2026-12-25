@@ -10,7 +10,7 @@
 (function () {
     "use strict";
 
-    // This string will be replaced by the GitHub Action
+    // The build script injects the package version.
     const VERSION = "1.0.7";
 
     const CONFIG = {
@@ -62,73 +62,69 @@
         }
     }
 
-    /**
-     * Removes active/ancestor classes from ALL elements.
-     * efficient: Only touches elements that actually have the class.
-     */
-    function removeActiveClasses() {
-        const selector = `.${CONFIG.activeClass}, .${CONFIG.ancestorClass}`;
-        const activeElements = document.querySelectorAll(selector);
-        
-        for (let i = 0; i < activeElements.length; ++i) {
-            activeElements[i].classList.remove(CONFIG.activeClass, CONFIG.ancestorClass);
+    // Track only classes we added. Detached links must not be kept alive.
+    const assigned = new WeakMap();
+
+    function applyClass(link, next) {
+        const previous = assigned.get(link);
+        if (previous && previous !== next) {
+            link.classList.remove(previous);
+            assigned.delete(link);
+        }
+        if (next && !link.classList.contains(next)) {
+            link.classList.add(next);
+            assigned.set(link, next);
         }
     }
 
-    /**
-     * Where the magic happens. Iterate over links and add 
-     * classes for active and ancestor links
-     */
+    function matchLink(link, currentUrl, currentPath) {
+        if (!link.hasAttribute("href") || link.origin !== location.origin ||
+            (link.protocol !== "http:" && link.protocol !== "https:")) {
+            return null;
+        }
+
+        const path = stripTrailingSlash(link.pathname);
+        const base = link.origin + path;
+        const url = link.search ? getCleanUrl(link.href) : base + link.hash;
+        if (url === currentUrl) {
+            return CONFIG.activeClass;
+        }
+
+        // Only a strict parent path can match. Query and fragment links are exact-only.
+        if (url === base && path !== "/" && currentPath.startsWith(path + "/")) {
+            return CONFIG.ancestorClass;
+        }
+        return null;
+    }
+
+    function updateLinks(links) {
+        const currentUrl = getCleanUrl(location.href);
+        const currentPath = stripTrailingSlash(location.pathname);
+        for (const link of links) {
+            applyClass(link, matchLink(link, currentUrl, currentPath));
+        }
+    }
+
     function setActiveClasses() {
-        // Clean up old state first
-        removeActiveClasses();
+        updateLinks(document.links);
+    }
 
-        const loc = window.location;
-        const currentOrigin = loc.origin;
-        
-        // Prepare current URL: Clean params and normalize slashes
-        const currentUrl = getCleanUrl(loc.href);
-
-        const links = document.links;
-        
-        // Cached length loop for performance
-        for (let i = 0, len = links.length; i < len; ++i) {
-            const link = links[i];
-
-            // Protocol Check
-            // Skip mailto:, tel:, javascript:, etc. immediately
-            if (link.protocol !== "http:" && link.protocol !== "https:") {
+    // A framework may render after the History event. Process only changed links
+    // and ignore class mutations so our own updates cannot trigger another pass.
+    function updateRenderedLinks(records) {
+        const links = new Set();
+        for (const record of records) {
+            if (record.type === "attributes") {
+                if (record.target.matches("a, area")) links.add(record.target);
                 continue;
             }
-
-            // Origin Check
-            // Skip external links
-            if (link.origin !== currentOrigin) {
-                continue;
-            }
-
-            let linkUrl;
-
-            // Fast Path vs Full Parse
-            // If no query string, we can do simple string manipulation 
-            if (!link.search) {
-                const cleanPath = stripTrailingSlash(link.pathname);
-                linkUrl = link.origin + cleanPath + link.hash;
-            } else {
-                linkUrl = getCleanUrl(link.href);
-            }
-
-            // Check for hierarchy match (Starts With)
-            // Prevent root "/" from matching everything by ensuring length difference
-            if (linkUrl.length > currentOrigin.length + 1 && currentUrl.startsWith(linkUrl)) {
-                link.classList.add(CONFIG.ancestorClass);
-            }
-
-            // Check for exact match
-            if (currentUrl === linkUrl) {
-                link.classList.add(CONFIG.activeClass);
+            for (const node of record.addedNodes) {
+                if (node.nodeType !== Node.ELEMENT_NODE) continue;
+                if (node.matches("a, area")) links.add(node);
+                for (const link of node.querySelectorAll("a, area")) links.add(link);
             }
         }
+        if (links.size) updateLinks(links);
     }
 
     /**
@@ -143,7 +139,14 @@
             setActiveClasses();
         }
 
-        // Listen for Back/Forward button clicks
+        const observer = new MutationObserver(updateRenderedLinks);
+        observer.observe(document, {
+            childList: true,
+            subtree: true,
+            attributeFilter: ["href"]
+        });
+
+        window.addEventListener("hashchange", setActiveClasses);
         window.addEventListener("popstate", setActiveClasses);
 
         // Monkey patch pushState and replaceState
